@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Analyze PyTorch memory snapshot (.pickle) and profiler trace (.json/.json.gz)."""
+"""Analyze PyTorch memory snapshot JSON and profiler trace JSON/JSON.GZ."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ import argparse
 import gzip
 import json
 import math
-import pickle
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
@@ -35,8 +34,7 @@ def _load_json_maybe_gzip(path: Path) -> Any:
 
 
 def analyze_memory_snapshot(path: Path, top_n: int = 15) -> dict[str, Any]:
-    with path.open("rb") as f:
-        data = pickle.load(f)
+    data = _load_json_maybe_gzip(path)
 
     result: dict[str, Any] = {
         "path": str(path),
@@ -48,7 +46,7 @@ def analyze_memory_snapshot(path: Path, top_n: int = 15) -> dict[str, Any]:
     }
 
     if not isinstance(data, dict):
-        result["error"] = f"Unexpected pickle root type: {type(data).__name__}"
+        result["error"] = f"Unexpected memory snapshot root type: {type(data).__name__}"
         return result
 
     segments = data.get("segments", [])
@@ -107,11 +105,11 @@ def analyze_memory_snapshot(path: Path, top_n: int = 15) -> dict[str, Any]:
         }
 
         type_result: dict[str, Any] = {}
-        for t, vals in by_type.items():
+        for seg_type, vals in by_type.items():
             allocated = vals["allocated"]
             requested = vals["requested"]
             reserved = vals["reserved"]
-            type_result[t] = {
+            type_result[seg_type] = {
                 "segments": int(vals["segments"]),
                 "reserved_bytes": reserved,
                 "allocated_bytes": allocated,
@@ -156,9 +154,9 @@ def analyze_memory_snapshot(path: Path, top_n: int = 15) -> dict[str, Any]:
     annotations = data.get("external_annotations", [])
     if isinstance(annotations, list):
         name_counter = Counter()
-        for a in annotations:
-            if isinstance(a, dict):
-                name_counter[str(a.get("name", "unknown"))] += 1
+        for annotation in annotations:
+            if isinstance(annotation, dict):
+                name_counter[str(annotation.get("name", "unknown"))] += 1
         result["annotations"] = {
             "count": len(annotations),
             "top_names": dict(name_counter.most_common(10)),
@@ -195,16 +193,16 @@ def analyze_cpu_trace(path: Path, top_n: int = 20) -> dict[str, Any]:
     total_x_events = 0
     cpu_x_events = 0
 
-    for ev in events:
-        if not isinstance(ev, dict):
+    for event in events:
+        if not isinstance(event, dict):
             continue
-        ph = ev.get("ph")
+        ph = event.get("ph")
         if ph != "X":
             continue
         total_x_events += 1
 
-        dur = ev.get("dur")
-        ts = ev.get("ts")
+        dur = event.get("dur")
+        ts = event.get("ts")
         if not isinstance(dur, (int, float)):
             continue
 
@@ -213,10 +211,10 @@ def analyze_cpu_trace(path: Path, top_n: int = 20) -> dict[str, Any]:
             max_ts_end = ts + dur
             max_ts = max_ts_end if max_ts is None else max(max_ts, max_ts_end)
 
-        cat = str(ev.get("cat", ""))
-        name = str(ev.get("name", "unknown"))
-        pid = ev.get("pid")
-        tid = ev.get("tid")
+        cat = str(event.get("cat", ""))
+        name = str(event.get("name", "unknown"))
+        pid = event.get("pid")
+        tid = event.get("tid")
 
         if "cpu" in cat.lower():
             cpu_x_events += 1
@@ -274,16 +272,23 @@ def _render_markdown(memory: dict[str, Any] | None, cpu: dict[str, Any] | None) 
                 f"{_format_bytes(summary.get('active_bytes', float('nan')))}"
             )
             ratio = summary.get("reserved_vs_allocated_ratio")
-            lines.append(f"- Reserved:Allocated ratio: {ratio:.2f}" if isinstance(ratio, (int, float)) else "- Reserved:Allocated ratio: n/a")
+            lines.append(
+                f"- Reserved:Allocated ratio: {ratio:.2f}"
+                if isinstance(ratio, (int, float))
+                else "- Reserved:Allocated ratio: n/a"
+            )
             lines.append("")
 
             lines.append("### Segment Types")
             seg_types = memory.get("segment_types", {})
             if seg_types:
-                for t, v in sorted(seg_types.items(), key=lambda kv: kv[1].get("reserved_bytes", 0), reverse=True):
+                for seg_type, values in sorted(
+                    seg_types.items(), key=lambda kv: kv[1].get("reserved_bytes", 0), reverse=True
+                ):
                     lines.append(
-                        f"- {t}: segments={v.get('segments', 0)}, reserved={_format_bytes(v.get('reserved_bytes', 0))}, "
-                        f"allocated={_format_bytes(v.get('allocated_bytes', 0))}"
+                        f"- {seg_type}: segments={values.get('segments', 0)}, "
+                        f"reserved={_format_bytes(values.get('reserved_bytes', 0))}, "
+                        f"allocated={_format_bytes(values.get('allocated_bytes', 0))}"
                     )
             else:
                 lines.append("- n/a")
@@ -295,7 +300,8 @@ def _render_markdown(memory: dict[str, Any] | None, cpu: dict[str, Any] | None) 
                 for seg in largest[:10]:
                     lines.append(
                         f"- device={seg.get('device')} type={seg.get('segment_type')} "
-                        f"reserved={_format_bytes(seg.get('reserved'))} allocated={_format_bytes(seg.get('allocated'))} "
+                        f"reserved={_format_bytes(seg.get('reserved'))} "
+                        f"allocated={_format_bytes(seg.get('allocated'))} "
                         f"slack={_format_bytes(seg.get('slack'))}"
                     )
             else:
@@ -305,9 +311,8 @@ def _render_markdown(memory: dict[str, Any] | None, cpu: dict[str, Any] | None) 
             action_counts = memory.get("trace_actions", {}).get("counts", {})
             if action_counts:
                 lines.append("### Allocator Actions")
-                top_items = list(action_counts.items())[:10]
-                for name, cnt in top_items:
-                    lines.append(f"- {name}: {cnt}")
+                for name, count in list(action_counts.items())[:10]:
+                    lines.append(f"- {name}: {count}")
                 lines.append("")
 
     if cpu:
@@ -320,7 +325,11 @@ def _render_markdown(memory: dict[str, Any] | None, cpu: dict[str, Any] | None) 
             lines.append(f"- CPU X-events: {summary.get('cpu_x_events', 0)}")
             lines.append(f"- Unique CPU ops: {summary.get('unique_cpu_ops', 0)}")
             window = summary.get("time_window_us")
-            lines.append(f"- Trace window: {(window / 1e6):.3f} s" if isinstance(window, (int, float)) else "- Trace window: n/a")
+            lines.append(
+                f"- Trace window: {(window / 1e6):.3f} s"
+                if isinstance(window, (int, float))
+                else "- Trace window: n/a"
+            )
             lines.append("")
 
             lines.append("### Top CPU Ops (by total duration)")
@@ -328,8 +337,9 @@ def _render_markdown(memory: dict[str, Any] | None, cpu: dict[str, Any] | None) 
             if top_ops:
                 for op in top_ops[:15]:
                     lines.append(
-                        f"- {op.get('name')}: total={op.get('total_dur_us', 0):.1f} us, count={op.get('count', 0)}, "
-                        f"avg={op.get('avg_dur_us', 0):.1f} us, max={op.get('max_dur_us', 0):.1f} us"
+                        f"- {op.get('name')}: total={op.get('total_dur_us', 0):.1f} us, "
+                        f"count={op.get('count', 0)}, avg={op.get('avg_dur_us', 0):.1f} us, "
+                        f"max={op.get('max_dur_us', 0):.1f} us"
                     )
             else:
                 lines.append("- n/a")
@@ -338,9 +348,10 @@ def _render_markdown(memory: dict[str, Any] | None, cpu: dict[str, Any] | None) 
             lines.append("### Top Threads")
             threads = cpu.get("top_threads", [])
             if threads:
-                for t in threads[:10]:
+                for thread in threads[:10]:
                     lines.append(
-                        f"- pid={t.get('pid')} tid={t.get('tid')}: total={t.get('total_dur_us', 0):.1f} us"
+                        f"- pid={thread.get('pid')} tid={thread.get('tid')}: "
+                        f"total={thread.get('total_dur_us', 0):.1f} us"
                     )
             else:
                 lines.append("- n/a")
@@ -349,18 +360,35 @@ def _render_markdown(memory: dict[str, Any] | None, cpu: dict[str, Any] | None) 
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Analyze model GPU memory snapshots and CPU profiler traces.")
-    parser.add_argument("--memory-pickle", type=Path, help="Path to torch CUDA memory snapshot pickle")
+    parser = argparse.ArgumentParser(
+        description="Analyze model GPU memory snapshots (JSON) and CPU profiler traces."
+    )
+    parser.add_argument(
+        "--memory-json",
+        type=Path,
+        help="Path to torch CUDA memory snapshot JSON/JSON.GZ",
+    )
+    parser.add_argument(
+        "--memory-pickle",
+        type=Path,
+        help="Deprecated and disabled for security. Convert snapshot to JSON instead.",
+    )
     parser.add_argument("--cpu-trace", type=Path, help="Path to PyTorch profiler trace json/json.gz")
     parser.add_argument("--top-n", type=int, default=20, help="Top entries for ops/segments")
     parser.add_argument("--json-out", type=Path, help="Write full analysis json to this file")
     parser.add_argument("--md-out", type=Path, help="Write markdown report to this file")
     args = parser.parse_args()
 
-    if not args.memory_pickle and not args.cpu_trace:
-        raise SystemExit("At least one of --memory-pickle or --cpu-trace is required")
+    if args.memory_pickle is not None:
+        raise SystemExit(
+            "--memory-pickle is disabled for security. "
+            "Please export the snapshot as JSON/JSON.GZ and use --memory-json."
+        )
 
-    memory = analyze_memory_snapshot(args.memory_pickle, args.top_n) if args.memory_pickle else None
+    if not args.memory_json and not args.cpu_trace:
+        raise SystemExit("At least one of --memory-json or --cpu-trace is required")
+
+    memory = analyze_memory_snapshot(args.memory_json, args.top_n) if args.memory_json else None
     cpu = analyze_cpu_trace(args.cpu_trace, args.top_n) if args.cpu_trace else None
 
     report = {"memory": memory, "cpu": cpu}
