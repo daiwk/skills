@@ -1,0 +1,4 @@
+interface:
+  display_name: "Model Resource Profiler"
+  short_description: "Analyze GPU memory and CPU profile bottlenecks."
+  default_prompt: "Analyze my model run artifacts and produce GPU memory and CPU profile findings with bottlenecks and fixes."
