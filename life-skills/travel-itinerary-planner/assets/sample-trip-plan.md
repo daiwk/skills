@@ -1,19 +1,19 @@
-# Kyoto, Japan Trip Plan (2026-04-03 to 2026-04-06)
+# Kyoto, Japan Trip Plan (2026-04-03 to 2026-04-05)
 
 Generated on: 2026-02-27
 
 ## Trip Snapshot
 - Destination: Kyoto, Japan
-- Dates: 2026-04-03 to 2026-04-06 (4 days)
+- Dates: 2026-04-03 to 2026-04-05 (3 days)
 - Origin: Shanghai, China
 - Travelers: 2
 - Pace: balanced
-- Focus: food, temples, photo spots
+- Focus: food, temples
 - Budget level: standard
 - Currency: CNY
 
 ## Cover Image
-![Kyoto, Japan cover](https://images.example.com/kyoto-cover.jpg)
+Add one trusted HTTPS cover image URL.
 
 ## Executive Summary
 - Add key route logic in 3-5 bullet points.
@@ -40,16 +40,7 @@ Generated on: 2026-02-27
 - Rain backup: [Indoor alternative for the main activity]
 - Pace note: moderate pace with buffer time
 
-### Day 3 | 2026-04-05 | Theme: photo spots
-- Morning: [Plan specific photo spots activity #1]
-- Afternoon: [Plan specific photo spots activity #2]
-- Evening: [Plan specific photo spots activity #3]
-- Transit: [Estimate travel time between stops and mode]
-- Reservation flags: [List activities requiring advance booking]
-- Rain backup: [Indoor alternative for the main activity]
-- Pace note: moderate pace with buffer time
-
-### Day 4 | 2026-04-06 | Theme: food
+### Day 3 | 2026-04-05 | Theme: food
 - Morning: [Plan specific food activity #1]
 - Afternoon: [Plan specific food activity #2]
 - Evening: [Plan specific food activity #3]
@@ -78,13 +69,13 @@ Generated on: 2026-02-27
 ## Budget Estimate
 | Category | Per person / day | Whole trip estimate |
 | --- | ---: | ---: |
-| Lodging | CNY 420 | CNY 3,360 |
-| Food | CNY 220 | CNY 1,760 |
-| Local transport | CNY 110 | CNY 880 |
-| Attractions and tickets | CNY 180 | CNY 1,440 |
-| Misc | CNY 110 | CNY 880 |
+| Lodging | CNY 420 | CNY 2,520 |
+| Food | CNY 220 | CNY 1,320 |
+| Local transport | CNY 110 | CNY 660 |
+| Attractions and tickets | CNY 180 | CNY 1,080 |
+| Misc | CNY 110 | CNY 660 |
 
-- Rough total (excluding long-distance transport): CNY 8,320
+- Rough total (excluding long-distance transport): CNY 6,240
 - Add long-distance transport quotes after live checks.
 
 ## Booking Checklist
@@ -99,8 +90,8 @@ Generated on: 2026-02-27
 - Health/safety risk: include emergency contact and nearest clinic/hospital.
 
 ## Image Gallery
-![Kyoto, Japan photo 1](https://images.example.com/kyoto-1.jpg)
-![Kyoto, Japan photo 2](https://images.example.com/kyoto-2.jpg)
+- Add at least 3 trusted HTTPS image URLs for this destination.
+- Prefer official tourism boards, museums, or your own photos.
 
 ## Verification Log (Complete Before Final Delivery)
 | Item | Source | Last checked date | Status |

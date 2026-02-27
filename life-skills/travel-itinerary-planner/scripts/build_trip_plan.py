@@ -7,7 +7,7 @@ import argparse
 import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlparse
 
 
 BUDGET_PROFILES = {
@@ -49,6 +49,43 @@ PACE_ACTIVITY_COUNT = {
 }
 
 
+def _is_relative_to(path: Path, base: Path) -> bool:
+    try:
+        path.relative_to(base)
+        return True
+    except ValueError:
+        return False
+
+
+def sanitize_text(raw: str, field_name: str, max_length: int = 120) -> str:
+    cleaned = re.sub(r"[\x00-\x1f\x7f]", " ", raw or "")
+    cleaned = " ".join(cleaned.split()).strip()
+    if not cleaned:
+        raise ValueError(f"--{field_name} cannot be empty.")
+    if len(cleaned) > max_length:
+        raise ValueError(f"--{field_name} is too long (max {max_length} chars).")
+    return cleaned
+
+
+def escape_markdown_text(raw: str) -> str:
+    escaped = raw.replace("\\", "\\\\")
+    for token in ("`", "*", "_", "[", "]", "(", ")", "#", "!", "|"):
+        escaped = escaped.replace(token, f"\\{token}")
+    return escaped
+
+
+def validate_https_url(raw: str, field_name: str) -> str:
+    value = (raw or "").strip()
+    parsed = urlparse(value)
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise ValueError(f"--{field_name} only accepts valid HTTPS URLs.")
+    if parsed.username or parsed.password:
+        raise ValueError(f"--{field_name} cannot include URL credentials.")
+    if "\n" in value or "\r" in value:
+        raise ValueError(f"--{field_name} contains invalid newline characters.")
+    return value
+
+
 def parse_date(raw: str) -> date:
     return datetime.strptime(raw, "%Y-%m-%d").date()
 
@@ -56,7 +93,12 @@ def parse_date(raw: str) -> date:
 def parse_focus(raw: str) -> list[str]:
     if not raw:
         return []
-    return [item.strip() for item in raw.split(",") if item.strip()]
+    values = []
+    for item in raw.split(","):
+        if not item.strip():
+            continue
+        values.append(sanitize_text(item, "focus item", max_length=40))
+    return values[:10]
 
 
 def slugify(text: str) -> str:
@@ -79,6 +121,7 @@ def format_currency(amount: int, currency: str) -> str:
 
 
 def build_daily_block(day_index: int, current_date: date, theme: str, pace: str) -> str:
+    safe_theme = escape_markdown_text(theme)
     activity_count = PACE_ACTIVITY_COUNT[pace]
     pace_hint = {
         "relaxed": "slow pace with longer breaks",
@@ -91,12 +134,12 @@ def build_daily_block(day_index: int, current_date: date, theme: str, pace: str)
     for idx in range(activity_count):
         label = labels[idx]
         activity_lines.append(
-            f"- {label}: [Plan specific {theme} activity #{idx + 1}]"
+            f"- {label}: [Plan specific {safe_theme} activity #{idx + 1}]"
         )
 
     return "\n".join(
         [
-            f"### Day {day_index} | {current_date.isoformat()} | Theme: {theme}",
+            f"### Day {day_index} | {current_date.isoformat()} | Theme: {safe_theme}",
             *activity_lines,
             "- Transit: [Estimate travel time between stops and mode]",
             "- Reservation flags: [List activities requiring advance booking]",
@@ -146,9 +189,8 @@ def build_gallery(destination: str, image_urls: list[str]) -> str:
     if not image_urls:
         return "\n".join(
             [
-                f"![{destination} gallery image 1](https://replace-with-real-image-1)",
-                f"![{destination} gallery image 2](https://replace-with-real-image-2)",
-                f"![{destination} gallery image 3](https://replace-with-real-image-3)",
+                "- Add at least 3 trusted HTTPS image URLs for this destination.",
+                "- Prefer official tourism boards, museums, or your own photos.",
             ]
         )
     lines = []
@@ -158,6 +200,14 @@ def build_gallery(destination: str, image_urls: list[str]) -> str:
 
 
 def render_markdown(args: argparse.Namespace) -> str:
+    destination = escape_markdown_text(args.destination)
+    origin = escape_markdown_text(args.origin) if args.origin else "[Fill origin city]"
+    title = (
+        escape_markdown_text(args.title)
+        if args.title
+        else f"{destination} Trip Plan ({args.start_date.isoformat()} to {args.end_date.isoformat()})"
+    )
+
     dates = iter_dates(args.start_date, args.end_date)
     trip_days = len(dates)
     focus_items = parse_focus(args.focus)
@@ -172,17 +222,16 @@ def render_markdown(args: argparse.Namespace) -> str:
     center_link = f"https://www.google.com/maps/search/{destination_query}+city+center"
     station_link = f"https://www.google.com/maps/search/{destination_query}+main+station"
     cover = (
-        f"![{args.destination} cover]({args.cover_image})"
+        f"![{destination} cover]({args.cover_image})"
         if args.cover_image
-        else f"![{args.destination} cover](https://replace-with-cover-image)"
+        else "Add one trusted HTTPS cover image URL."
     )
-    focus_text = ", ".join(focus_items) if focus_items else "general highlights"
-    origin_text = args.origin if args.origin else "[Fill origin city]"
-    title = (
-        args.title
-        if args.title
-        else f"{args.destination} Trip Plan ({args.start_date.isoformat()} to {args.end_date.isoformat()})"
+    focus_text = (
+        ", ".join(escape_markdown_text(item) for item in focus_items)
+        if focus_items
+        else "general highlights"
     )
+    origin_text = origin
 
     day_blocks = [
         build_daily_block(
@@ -201,7 +250,7 @@ def render_markdown(args: argparse.Namespace) -> str:
             f"Generated on: {date.today().isoformat()}",
             "",
             "## Trip Snapshot",
-            f"- Destination: {args.destination}",
+            f"- Destination: {destination}",
             f"- Dates: {args.start_date.isoformat()} to {args.end_date.isoformat()} ({trip_days} days)",
             f"- Origin: {origin_text}",
             f"- Travelers: {args.travelers}",
@@ -224,7 +273,7 @@ def render_markdown(args: argparse.Namespace) -> str:
             "## Transportation and Routing",
             f"- Arrival route from {origin_text}: [Fill exact flight/train plan]",
             "- Local move strategy: [metro/walk/taxi mix with peak-hour notes]",
-            f"- Destination map: [{args.destination} map]({map_link})",
+            f"- Destination map: [{destination} map]({map_link})",
             f"- Suggested base area: [city center search]({center_link})",
             f"- Transit hub reference: [main station / airport]({station_link})",
             "",
@@ -256,7 +305,7 @@ def render_markdown(args: argparse.Namespace) -> str:
             "- Health/safety risk: include emergency contact and nearest clinic/hospital.",
             "",
             "## Image Gallery",
-            build_gallery(args.destination, args.image_url),
+            build_gallery(destination, args.image_url),
             "",
             "## Verification Log (Complete Before Final Delivery)",
             "| Item | Source | Last checked date | Status |",
@@ -277,7 +326,13 @@ def build_output_path(
     output: str | None, destination: str, start_date: date, end_date: date
 ) -> Path:
     if output:
-        return Path(output).expanduser().resolve()
+        resolved = Path(output).expanduser().resolve()
+        cwd = Path.cwd().resolve()
+        if not _is_relative_to(resolved, cwd):
+            raise ValueError("--output must stay inside the current working directory.")
+        if resolved.suffix.lower() != ".md":
+            raise ValueError("--output must be a .md file.")
+        return resolved
     filename = (
         f"trip-plan-{slugify(destination)}-{start_date.isoformat()}-{end_date.isoformat()}.md"
     )
@@ -331,6 +386,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output", default="", help="Output Markdown file path.")
     args = parser.parse_args()
 
+    args.destination = sanitize_text(args.destination, "destination")
+    if args.origin:
+        args.origin = sanitize_text(args.origin, "origin")
+    if args.title:
+        args.title = sanitize_text(args.title, "title", max_length=160)
+    args.focus = re.sub(r"[\x00-\x1f\x7f]", "", args.focus or "").strip()
+    if args.cover_image:
+        args.cover_image = validate_https_url(args.cover_image, "cover-image")
+    if args.image_url:
+        args.image_url = [validate_https_url(url, "image-url") for url in args.image_url]
+
     args.start_date = parse_date(args.start_date)
     args.end_date = parse_date(args.end_date)
     if args.end_date < args.start_date:
@@ -341,17 +407,21 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> int:
-    args = parse_args()
-    output_path = build_output_path(
-        output=args.output or None,
-        destination=args.destination,
-        start_date=args.start_date,
-        end_date=args.end_date,
-    )
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(render_markdown(args), encoding="utf-8")
-    print(f"Wrote trip plan: {output_path}")
-    return 0
+    try:
+        args = parse_args()
+        output_path = build_output_path(
+            output=args.output or None,
+            destination=args.destination,
+            start_date=args.start_date,
+            end_date=args.end_date,
+        )
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(render_markdown(args), encoding="utf-8")
+        print(f"Wrote trip plan: {output_path}")
+        return 0
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        return 2
 
 
 if __name__ == "__main__":
